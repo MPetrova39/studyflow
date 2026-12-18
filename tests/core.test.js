@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validDate,validateTask,parseImport,mergeTasks,filterTasks,stats,workload,buildPrompt,sampleTasks,shiftDate} from '../src/core.js';
+const today='2026-12-19';
+const task={title:'Доклад',subject:'ИИ',due:today,priority:'high',minutes:60};
+test('календарные границы',()=>{assert.equal(validDate('2026-02-29'),false);assert.equal(validDate('2024-02-29'),true);assert.equal(shiftDate('2026-12-31',1),'2027-01-01')});
+test('валидное задание',()=>assert.deepEqual(validateTask(task),{...task,done:false}));
+test('обязательные поля и диапазоны',()=>{for(const t of [{...task,title:' '},{...task,minutes:0},{...task,minutes:4.5},{...task,priority:'urgent'},{...task,due:'2026-02-31'},{...task,done:'true'}])assert.throws(()=>validateTask(t))});
+test('валидный импорт',()=>assert.equal(parseImport(JSON.stringify({tasks:[task]})).length,1));
+test('атомарный отказ при неверном JSON или элементе',()=>{for(const raw of ['текст','{}','{"tasks":[]}',JSON.stringify({tasks:[task,{...task,minutes:-1}]})])assert.throws(()=>parseImport(raw))});
+test('повторный импорт и сохранение статуса',()=>{let n=0;const r=mergeTasks([{...task,done:true,id:'old'}],[task,{...task,title:'Экзамен'}],()=>String(++n));assert.equal(r.added,1);assert.equal(r.tasks[0].done,true);assert.equal(r.tasks.length,2)});
+test('поиск, сортировка, просрочка',()=>{const t=sampleTasks(today);assert.equal(filterTasks(t,'overdue','',today).length,1);assert.equal(filterTasks(t,'week','',today).length,5);assert.equal(filterTasks(t,'all','sql',today).length,1);assert.equal(filterTasks(t,'all','',today)[0].due,'2026-12-18')});
+test('статистика',()=>assert.deepEqual(stats(sampleTasks(today),today),{total:8,done:2,active:6,overdue:1,week:345,percent:25}));
+test('нагрузка на неделю',()=>{const w=workload(sampleTasks(today),today);assert.equal(w.length,7);assert.equal(w[0].minutes,90);assert.equal(w.reduce((s,d)=>s+d.minutes,0),345)});
+test('пустой список',()=>{assert.equal(stats([],today).percent,0);assert.equal(filterTasks([]).length,0)});
+test('промпт содержит схему и ограничения',()=>{const p=buildPrompt('Математика 2026-12-20');for(const word of ['JSON','title','subject','due','priority','minutes','Математика 2026-12-20'])assert.ok(p.includes(word))});
+test('нагрузочный сценарий: 10000 заданий',()=>{const a=Array.from({length:10000},(_,i)=>({...task,id:String(i),title:'Задание '+i}));assert.equal(stats(a,today).week,600000);assert.equal(filterTasks(a,'active','',today).length,10000)});
