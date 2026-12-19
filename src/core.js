@@ -60,3 +60,23 @@ export function sampleTasks(today=dateKey()){
     ['Загрузить практическую работу','Математика',-1,'medium',50,true],
   ].map(([title,subject,offset,priority,minutes,done],i)=>({id:'demo-'+i,title,subject,due:shiftDate(today,offset),priority,minutes,done}));
 }
+
+// Распределение времени: ранний дедлайн прежде позднего, при равном сроке — приоритет.
+export function planWeek(tasks, dailyMinutes, today=dateKey()) {
+  if(!Number.isInteger(dailyMinutes)||dailyMinutes<15||dailyMinutes>720)throw Error('Лимит: от 15 до 720 минут в день.');
+  if(!validDate(today))throw Error('Некорректная дата начала.');
+  const days=Array.from({length:7},(_,i)=>({date:shiftDate(today,i),minutes:0,items:[]}));
+  const overdue=[], unplaced=[];
+  for(const t of sortTasks(tasks).filter(t=>!t.done)) {
+    if(t.due<today){overdue.push(t);continue}
+    if(t.due>days[6].date)continue;
+    let left=t.minutes;
+    for(const d of days){
+      if(d.date>t.due||!left)break;
+      const minutes=Math.min(left,dailyMinutes-d.minutes);
+      if(minutes>0){d.items.push({id:t.id,title:t.title,minutes});d.minutes+=minutes;left-=minutes;}
+    }
+    if(left)unplaced.push({id:t.id,title:t.title,due:t.due,minutes:left});
+  }
+  return {days,overdue,unplaced,scheduled:days.reduce((a,d)=>a+d.minutes,0)};
+}
