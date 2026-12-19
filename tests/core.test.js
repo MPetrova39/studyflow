@@ -15,3 +15,11 @@ test('нагрузка на неделю',()=>{const w=workload(sampleTasks(toda
 test('пустой список',()=>{assert.equal(stats([],today).percent,0);assert.equal(filterTasks([]).length,0)});
 test('промпт содержит схему и ограничения',()=>{const p=buildPrompt('Математика 2026-12-20');for(const word of ['JSON','title','subject','due','priority','minutes','Математика 2026-12-20'])assert.ok(p.includes(word))});
 test('нагрузочный сценарий: 10000 заданий',()=>{const a=Array.from({length:10000},(_,i)=>({...task,id:String(i),title:'Задание '+i}));assert.equal(stats(a,today).week,600000);assert.equal(filterTasks(a,'active','',today).length,10000)});
+import {planWeek} from '../src/core.js';
+test('план распределяет длительное задание по дням, не превышая лимит',()=>{const p=planWeek([{...task,due:'2026-12-21',minutes:200}],90,today);assert.deepEqual(p.days.slice(0,3).map(d=>d.minutes),[90,90,20]);assert.equal(p.scheduled,200);assert.equal(p.unplaced.length,0)});
+test('дефицит времени не прячется и не переносится после срока',()=>{const p=planWeek([{...task,minutes:120}],90,today);assert.equal(p.scheduled,90);assert.equal(p.unplaced[0].minutes,30);assert.equal(p.days[1].minutes,0)});
+test('ранний срок и высокий приоритет прежде остальных',()=>{const p=planWeek([{...task,title:'Позже',due:'2026-12-20'},{...task,title:'Низкий',priority:'low'},{...task,title:'Высокий'}],60,today);assert.equal(p.days[0].items[0].title,'Высокий');assert.equal(p.days[1].items[0].title,'Позже')});
+test('просроченные, выполненные и далёкие задания не занимают план',()=>{const p=planWeek([{...task,due:'2026-12-18'},{...task,done:true},{...task,due:'2026-12-26'}],90,today);assert.equal(p.scheduled,0);assert.equal(p.overdue.length,1)});
+test('ограничение доступного времени и дата валидируются',()=>{for(const v of [0,14,721,2.4,NaN])assert.throws(()=>planWeek([],v,today));assert.throws(()=>planWeek([],90,'2026-02-31'))});
+test('пустой план из семи дней',()=>{const p=planWeek([],90,today);assert.equal(p.days.length,7);assert.equal(p.scheduled,0);assert.deepEqual(p.unplaced,[])});
+test('HTML из входных данных остаётся строкой',()=>{const title='<img src=x onerror=alert(1)>';assert.equal(validateTask({...task,title}).title,title)});
