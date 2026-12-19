@@ -1,4 +1,4 @@
-import {dateKey,shiftDate,validateTask,parseImport,mergeTasks,status,filterTasks,stats,workload,buildPrompt,sampleTasks,STORAGE_KEY,LABELS} from './core.js';
+import {dateKey,shiftDate,validateTask,parseImport,mergeTasks,status,filterTasks,stats,workload,planWeek,buildPrompt,sampleTasks,STORAGE_KEY,LABELS} from './core.js';
 const $=id=>document.getElementById(id);
 let tasks=[], filter='all', editing=null, timer;
 function notify(msg){$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.remove('show'),3500)}
@@ -26,9 +26,10 @@ function render(){
  }));
  if(!visible.length)$('task-list').append(el('div','empty','Заданий не найдено. Добавьте новое или измените фильтр.'));
  const days=workload(tasks,today),max=Math.max(60,...days.map(x=>x.minutes));$('workload').replaceChildren(...days.map(d=>{const col=el('div','chart-col'),bg=el('div','bar-bg'),bar=el('div','bar');bar.style.height=(d.minutes/max*100)+'%';bg.append(bar);col.append(el('div','bar-value',d.minutes),bg,el('div','day',formatted(d.date,{weekday:'short'})));return col}));
+ if(!$('week').classList.contains('hidden'))renderPlan();
  $('workload-note').textContent='Всего: '+duration(s.week)+' • '+days.filter(x=>x.minutes>0).length+' дней с заданиями';
 }
-function view(id){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('hidden',x.id!==id));document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.view===id));window.scrollTo(0,0)}
+function view(id){if(id==='week')renderPlan();document.querySelectorAll('.view').forEach(x=>x.classList.toggle('hidden',x.id!==id));document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.view===id));window.scrollTo(0,0)}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>view(b.dataset.view));$('go-ai').onclick=()=>view('ai');document.querySelector('.brand').onclick=e=>{e.preventDefault();view('dashboard')};
 $('filters').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.filter;$('filters').querySelectorAll('button').forEach(x=>x.classList.toggle('selected',x===b));render()});$('search').addEventListener('input',render);
 function openDialog(t){editing=t?.id??null;$('dialog-title').textContent=t?'Редактировать задание':'Новое задание';$('title').value=t?.title??'';$('subject').value=t?.subject??'';$('due').value=t?.due??dateKey();$('minutes').value=t?.minutes??45;$('priority').value=t?.priority??'medium';$('form-message').textContent='';$('task-dialog').showModal()}
@@ -44,4 +45,21 @@ $('export').onclick=()=>{const {total}=stats(tasks);if(!total){message('data-mes
 $('import-file').onclick=async()=>{const f=$('file').files[0];if(!f)return message('data-message','Выберите файл.');if(f.size>1000000)return message('data-message','Размер файла не более 1 МБ.');try{importText(await f.text(),'data-message',10000)}catch{message('data-message','Не удалось прочитать файл.')}};
 $('demo').onclick=()=>{const r=mergeTasks(tasks,sampleTasks());if(save(r.tasks))message('data-message','Добавлено: '+r.added,true)};
 $('clear').onclick=()=>{if(confirm('Удалить все задания?')){if(save([]))message('data-message','Список очищен.',true)}};
+function renderPlan(){
+  try{
+    const cap=Number($('capacity').value),p=planWeek(tasks,cap);
+    $('plan-summary').textContent='Запланировано '+duration(p.scheduled)+' из '+duration(p.scheduled+p.unplaced.reduce((a,t)=>a+t.minutes,0))+' до ближайших дедлайнов';
+    $('week-days').replaceChildren(...p.days.map(d=>{
+      const card=el('div','panel day-plan');card.append(el('h2','',formatted(d.date,{weekday:'long',day:'numeric',month:'short'})),el('p','',duration(d.minutes)+' / '+duration(cap)));
+      const track=el('div','plan-track'),bar=el('div','plan-bar');bar.style.width=(100*d.minutes/cap)+'%';track.append(bar);card.append(track);
+      for(const item of d.items){const row=el('div','plan-item');row.append(el('span','',item.title),el('strong','',duration(item.minutes)));card.append(row)}
+      if(!d.items.length)card.append(el('p','free-day','Свободно'));return card;
+    }));
+    const alert=$('plan-alert');alert.replaceChildren(el('h2','','Что требует внимания'));
+    for(const item of p.unplaced)alert.append(el('p','warning','Не помещается до '+formatted(item.due)+': '+item.title+' — '+duration(item.minutes)));
+    for(const item of p.overdue)alert.append(el('p','warning','Просрочено: '+item.title+' — '+formatted(item.due)));
+    if(!p.unplaced.length&&!p.overdue.length)alert.append(el('p','ok','Все ближайшие задания помещаются в план.'));
+  }catch(e){$('plan-summary').textContent=e.message;$('week-days').replaceChildren();$('plan-alert').replaceChildren();}
+}
+$('replan').onclick=renderPlan;
 render();
