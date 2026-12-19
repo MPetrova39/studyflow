@@ -1,0 +1,20 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: npm run build
+      - run: cd dist && zip -r ../studyflow-web.zip .
+      - run: gh release create "${{ github.ref_name }}" studyflow-web.zip dist/StudyFlow.html --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
